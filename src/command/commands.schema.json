@@ -1,0 +1,89 @@
+{
+  "type": "object",
+  "properties": {
+    "commands": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "create_exercise"
+                ]
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "command",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "add_lift_measurement"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "series": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "reps": {
+                      "type": "integer"
+                    },
+                    "weight_kg": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "reps",
+                    "weight_kg"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "rir": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "notes": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Training comments relevant to this measurement, in the speaker's language."
+              }
+            },
+            "required": [
+              "command",
+              "name",
+              "series",
+              "rir",
+              "notes"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "commands"
+  ],
+  "additionalProperties": false
+}

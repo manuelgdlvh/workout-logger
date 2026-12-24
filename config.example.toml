@@ -1,0 +1,18 @@
+# Copy this file to config.toml beside the executable.
+# Relative paths are resolved from that directory.
+# data_dir = "data"
+# log_level = "info" # Use "debug" for individual skipped updates.
+# hostname = "workout.local" # Optional local network discovery.
+
+[telegram]
+bot_token = "YOUR_BOTFATHER_TOKEN"
+chat_id = -1001234567890
+
+[codex]
+model = "gpt-6-luna"
+reasoning_effort = "low"
+# bin = 'C:\Users\you\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe'
+
+[faster-whisper]
+# python_bin = ".venv/Scripts/python.exe"
+# model_dir = "models/faster-whisper-small"

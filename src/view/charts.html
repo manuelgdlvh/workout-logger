@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Workout log</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --ink: #202827;
+            --muted: #596663;
+            --surface: #fff;
+            --line: #dce5e0;
+            --accent: #28664d;
+            --accent-dark: #15422e;
+            --chart-height: 16rem;
+        }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        body {
+            margin: 0;
+            background: #f3f6f3;
+            color: var(--ink);
+            font: 1rem/1.5 system-ui, sans-serif;
+        }
+        main {
+            width: min(100% - 2rem, 80rem);
+            margin: 0 auto;
+            padding: clamp(1.5rem, 5vw, 4rem) 0;
+        }
+        h1, h2, h3, p { margin: 0; }
+        h1 {
+            margin-bottom: 1.5rem;
+            font-size: clamp(2rem, 5vw, 3.25rem);
+            letter-spacing: -.05em;
+            line-height: 1.05;
+        }
+        h2 { font-size: 1.25rem; letter-spacing: -.02em; }
+        h3 { font-size: .95rem; overflow-wrap: anywhere; }
+        .dashboard {
+            display: grid;
+            grid-template-columns: minmax(16rem, 2fr) minmax(0, 3fr);
+            align-items: start;
+            gap: 1rem;
+        }
+        .panel {
+            min-width: 0;
+            padding: clamp(1rem, 2.5vw, 1.75rem);
+            border: 1px solid var(--line);
+            border-radius: 1rem;
+            background: var(--surface);
+        }
+        .panel-heading, .measurement-heading {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: .75rem;
+        }
+        #history-count, #chart-status, .measurement-meta, .axis, .bar-label {
+            color: var(--muted);
+            font-size: .8rem;
+        }
+        .history {
+            list-style: none;
+            padding: 0;
+            margin: 1rem 0 0;
+            max-height: 34rem;
+            overflow: auto;
+        }
+        .measurement {
+            padding: .85rem;
+            border: 1px solid var(--line);
+            border-radius: .65rem;
+        }
+        .measurement + .measurement { margin-top: .5rem; }
+        .measurement[data-selected] {
+            background: #edf6ef;
+            border-color: var(--accent);
+        }
+        .measurement-weight {
+            color: var(--accent-dark);
+            white-space: nowrap;
+            font-size: .9rem;
+            font-weight: 700;
+        }
+        .measurement-meta {
+            display: flex;
+            flex-wrap: wrap;
+            column-gap: .85rem;
+        }
+        .measurement-sets { margin-top: .35rem; font-size: .85rem; }
+        .measurement-notes {
+            margin-top: .5rem;
+            font-size: .85rem;
+            overflow-wrap: anywhere;
+            white-space: pre-wrap;
+        }
+        .measurement-notes:empty { display: none; }
+        .measurement-note-form { margin-top: .6rem; font-size: .8rem; }
+        .measurement-note-form summary { cursor: pointer; }
+        .measurement-note-form button { margin-top: .45rem; }
+        .filters {
+            display: grid;
+            grid-template-columns: 1.25fr 1.25fr 1fr 1fr;
+            gap: .65rem;
+            margin: 1rem 0 1.4rem;
+        }
+        label {
+            display: grid;
+            gap: .25rem;
+            min-width: 0;
+            font-size: .8rem;
+            font-weight: 650;
+        }
+        select, input, textarea {
+            width: 100%;
+            min-width: 0;
+            padding: .5rem;
+            border: 1px solid #becdc4;
+            border-radius: .45rem;
+            background: var(--surface);
+            color: var(--ink);
+            font: inherit;
+            font-weight: 500;
+        }
+        textarea { resize: vertical; }
+        .exercise-settings { margin-top: 1.25rem; border-top: 1px solid var(--line); padding-top: .85rem; }
+        .exercise-settings summary { cursor: pointer; font-weight: 650; }
+        .exercise-editor form { display: grid; justify-items: start; gap: .65rem; margin-top: .75rem; }
+        .exercise-editor label { width: 100%; }
+        .action {
+            padding: .35rem .6rem;
+            border: 1px solid currentColor;
+            border-radius: .4rem;
+            background: var(--surface);
+            color: var(--accent-dark);
+            font: inherit;
+            font-size: .8rem;
+            cursor: pointer;
+        }
+        .action:disabled { cursor: wait; opacity: .65; }
+        .sync-controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .65rem;
+            margin-bottom: 1rem;
+        }
+        #sync-status { color: var(--muted); font-size: .85rem; }
+        .danger { color: #962e2e; }
+        .measurement form { margin-top: .6rem; }
+        :focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 3px; }
+        .chart {
+            display: grid;
+            grid-template-columns: max-content minmax(0, 1fr);
+            gap: .55rem;
+            padding-top: .75rem;
+        }
+        .axis {
+            display: flex;
+            height: var(--chart-height);
+            flex-direction: column;
+            justify-content: space-between;
+            align-items: flex-end;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        .axis span { line-height: 1; }
+        .viewport { overflow-x: auto; padding-bottom: .35rem; }
+        .plot {
+            display: flex;
+            position: relative;
+            min-width: 100%;
+            width: max-content;
+            gap: .35rem;
+            border-top: 1px solid var(--line);
+            background: repeating-linear-gradient(
+                to bottom,
+                transparent 0 calc(25% - 1px), var(--line) calc(25% - 1px) 25%
+            ) 0 0 / 100% var(--chart-height) no-repeat;
+        }
+        .column { flex: 1 0 3.3rem; text-align: center; }
+        .bar-slot {
+            display: flex;
+            height: var(--chart-height);
+            align-items: flex-end;
+            justify-content: center;
+        }
+        .bar {
+            min-height: 3px;
+            height: var(--height);
+            width: min(65%, 3.25rem);
+            border: 0;
+            padding: 0;
+            border-radius: .32rem .32rem 0 0;
+            background: var(--accent);
+            cursor: pointer;
+        }
+        .bar:hover, .bar[aria-pressed="true"] { background: var(--accent-dark); }
+        .bar-label { display: block; padding: .35rem .1rem 0; white-space: nowrap; }
+        #measurement-detail { margin-top: .8rem; color: var(--muted); font-size: .9rem; }
+        #history-empty { margin-top: .85rem; color: var(--muted); font-size: .9rem; }
+        @media (max-width: 64rem) {
+            .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 44rem) {
+            .dashboard { grid-template-columns: minmax(0, 1fr); }
+            .history { max-height: 18rem; }
+            :root { --chart-height: 13rem; }
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Workout log</h1>
+        <div class="sync-controls">
+            <form id="sync-form" method="post" action="/sync">
+                <input type="hidden" name="exercise">
+                <button type="submit" class="action">Sync</button>
+            </form>
+            <p id="sync-status" role="status"><!-- SYNC_STATUS --></p>
+        </div>
+        <div class="dashboard">
+            <section class="panel" aria-labelledby="history-heading">
+                <div class="panel-heading">
+                    <h2 id="history-heading">Measurements</h2>
+                    <p id="history-count"></p>
+                </div>
+                <p id="history-empty" hidden>No measurements in this date range.</p>
+                <ol class="history" id="history">
+                    <!-- MEASUREMENTS -->
+                </ol>
+            </section>
+            <section class="panel" aria-labelledby="progress-heading">
+                <h2 id="progress-heading">Progress</h2>
+                <div class="filters">
+                    <label>Exercise
+                        <select id="exercise">
+                            <option value="" disabled selected>Select exercise</option>
+                            <!-- EXERCISE_OPTIONS -->
+                        </select>
+                    </label>
+                    <label>Metric
+                        <select id="metric">
+                            <option value="weight">Weight (kg)</option>
+                            <option value="sets">Sets</option>
+                            <option value="reps">Total repetitions</option>
+                        </select>
+                    </label>
+                    <label>From <input type="date" id="from"></label>
+                    <label>To <input type="date" id="to"></label>
+                </div>
+                <p id="chart-status" role="status"></p>
+                <div class="chart" id="chart" hidden>
+                    <div class="axis" id="axis" aria-hidden="true"></div>
+                    <div class="viewport" id="chart-viewport" tabindex="0" aria-label="Measurement bars">
+                        <div class="plot" id="plot"></div>
+                    </div>
+                </div>
+                <p id="measurement-detail" aria-live="polite"></p>
+                <details class="exercise-settings" id="exercise-settings" hidden>
+                    <summary>Exercise notes and settings</summary>
+                    <!-- EXERCISE_EDITORS -->
+                </details>
+                <noscript><p>Enable JavaScript to manage exercises, filter measurements, and view the chart.</p></noscript>
+            </section>
+        </div>
+    </main>
+    <script>
+        const exercise = document.querySelector("#exercise");
+        const metric = document.querySelector("#metric");
+        const from = document.querySelector("#from");
+        const to = document.querySelector("#to");
+        const chart = document.querySelector("#chart");
+        const axis = document.querySelector("#axis");
+        const plot = document.querySelector("#plot");
+        const chartStatus = document.querySelector("#chart-status");
+        const detail = document.querySelector("#measurement-detail");
+        const historyList = document.querySelector("#history");
+        const historyCount = document.querySelector("#history-count");
+        const historyEmpty = document.querySelector("#history-empty");
+        const exerciseSettings = document.querySelector("#exercise-settings");
+        const editors = exerciseSettings.querySelectorAll(".exercise-editor");
+        const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+        const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+        const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+        const units = { weight: "kg", sets: "sets", reps: "reps" };
+        const steps = 4;
+        let selected = null;
+
+        function localDay(date) {
+            return [
+                date.getFullYear(),
+                String(date.getMonth() + 1).padStart(2, "0"),
+                String(date.getDate()).padStart(2, "0")
+            ].join("-");
+        }
+
+        const measurements = [...historyList.querySelectorAll(".measurement")].map(row => {
+            const date = new Date(Number(row.dataset.timestamp) * 1000);
+            const time = row.querySelector("time");
+            const valid = Number.isFinite(date.getTime());
+            if (valid) {
+                time.dateTime = date.toISOString();
+                time.textContent = dateTime.format(date);
+            }
+            return { row, date, day: valid ? localDay(date) : "" };
+        });
+
+        const today = new Date();
+        from.value = today.getFullYear() + "-01-01";
+        to.value = localDay(today);
+        if (exercise.options.length > 1) {
+            const firstLogged = measurements.find(item => item.day >= from.value && item.day <= to.value);
+            const requested = new URLSearchParams(location.search).get("exercise");
+            exercise.value = requested;
+            if (!exercise.value) {
+                exercise.value = firstLogged ? firstLogged.row.dataset.exercise : exercise.options[1].value;
+            }
+        } else {
+            exercise.disabled = true;
+        }
+
+        const notedMeasurement = measurements.find(item =>
+            item.row.dataset.exercise === exercise.value && "#" + item.row.id === location.hash
+        );
+        if (notedMeasurement?.day) {
+            if (notedMeasurement.day < from.value) from.value = notedMeasurement.day;
+            if (notedMeasurement.day > to.value) to.value = notedMeasurement.day;
+        }
+
+        function metricValue(item) {
+            const value = Number(item.row.dataset[metric.value]);
+            return Number.isFinite(value) && value >= 0 ? value : 0;
+        }
+
+        function axisStep(peak) {
+            const requested = Math.max(peak / steps, metric.value === "weight" ? 0.25 : 1);
+            const magnitude = 10 ** Math.floor(Math.log10(requested));
+            const normalized = requested / magnitude;
+            const factor = [1, 2, 5, 10].find(candidate => candidate >= normalized) || 10;
+            return factor * magnitude;
+        }
+
+        function showSelection(item, button) {
+            if (selected) {
+                selected.row.removeAttribute("data-selected");
+                plot.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+            }
+            selected = item;
+            item.row.setAttribute("data-selected", "");
+            button.setAttribute("aria-pressed", "true");
+            item.row.scrollIntoView({ block: "nearest" });
+            detail.textContent = dateTime.format(item.date) + " · " +
+                item.row.querySelector(".measurement-sets").textContent;
+        }
+
+        function render() {
+            exerciseSettings.hidden = !exercise.value;
+            for (const editor of editors) {
+                editor.hidden = editor.dataset.exercise !== exercise.value;
+            }
+            selected?.row.removeAttribute("data-selected");
+            selected = null;
+            detail.textContent = "";
+
+            const validRange = !from.value || !to.value || from.value <= to.value;
+            const visible = [];
+            for (const item of measurements) {
+                const shown = validRange && item.day && item.row.dataset.exercise === exercise.value &&
+                    (!from.value || item.day >= from.value) && (!to.value || item.day <= to.value);
+                item.row.hidden = !shown;
+                if (shown) visible.push(item);
+            }
+            historyCount.textContent = number.format(visible.length);
+            historyEmpty.hidden = visible.length > 0;
+            historyEmpty.textContent = exercise.value
+                ? "No measurements in this date range."
+                : "No measurements have been logged yet.";
+            plot.replaceChildren();
+            axis.replaceChildren();
+            chart.hidden = visible.length === 0;
+            if (!validRange) {
+                chartStatus.textContent = "The start date must be on or before the end date.";
+                return;
+            }
+            if (!exercise.value) {
+                chartStatus.textContent = "No exercises have been logged yet.";
+                return;
+            }
+            if (!visible.length) {
+                chartStatus.textContent = "No measurements for this exercise in the selected range.";
+                return;
+            }
+
+            chartStatus.textContent = metric.selectedOptions[0].textContent + " per measurement";
+            const peak = visible.reduce((result, item) => Math.max(result, metricValue(item)), 0);
+            const roundedCeiling = axisStep(peak) * steps;
+            const ceiling = Number.isFinite(roundedCeiling) ? roundedCeiling : peak;
+            for (let tick = steps; tick >= 0; tick--) {
+                const label = document.createElement("span");
+                label.textContent = number.format(ceiling * (tick / steps));
+                axis.append(label);
+            }
+
+            for (const item of visible.reverse()) {
+                const value = metricValue(item);
+                const column = document.createElement("div");
+                column.className = "column";
+                const slot = document.createElement("div");
+                slot.className = "bar-slot";
+                const bar = document.createElement("button");
+                bar.type = "button";
+                bar.className = "bar";
+                bar.style.setProperty("--height", (100 * (value / ceiling)) + "%");
+                const label = value === 1 && metric.value === "sets" ? "set" :
+                    value === 1 && metric.value === "reps" ? "rep" : units[metric.value];
+                bar.title = dateTime.format(item.date) + " · " + number.format(value) + " " + label;
+                bar.setAttribute("aria-label", bar.title);
+                bar.setAttribute("aria-pressed", "false");
+                bar.addEventListener("click", () => showSelection(item, bar));
+                const date = document.createElement("span");
+                date.className = "bar-label";
+                date.setAttribute("aria-hidden", "true");
+                date.textContent = shortDate.format(item.date);
+                slot.append(bar);
+                column.append(slot, date);
+                plot.append(column);
+            }
+        }
+
+        for (const control of [exercise, metric, from, to]) {
+            control.addEventListener("change", render);
+        }
+        const syncForm = document.querySelector("#sync-form");
+        const syncButton = syncForm.querySelector("button");
+        const syncStatus = document.querySelector("#sync-status");
+        syncForm.addEventListener("submit", () => {
+            syncForm.elements.namedItem("exercise").value = exercise.value;
+            syncButton.disabled = true;
+            syncStatus.textContent = "Syncing…";
+        });
+        window.addEventListener("pageshow", event => {
+            if (event.persisted && syncButton.disabled) {
+                syncButton.disabled = false;
+                syncStatus.textContent = "";
+            }
+        });
+        document.addEventListener("submit", event => {
+            const message = event.target.dataset.confirm;
+            if (message && !window.confirm(message)) event.preventDefault();
+        });
+        render();
+        notedMeasurement?.row.scrollIntoView({ block: "nearest" });
+    </script>
+</body>
+</html>
