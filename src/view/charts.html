@@ -43,6 +43,11 @@
             align-items: start;
             gap: 1rem;
         }
+        .measurement-panels {
+            display: grid;
+            min-width: 0;
+            gap: 1rem;
+        }
         .panel {
             min-width: 0;
             padding: clamp(1rem, 2.5vw, 1.75rem);
@@ -56,7 +61,7 @@
             justify-content: space-between;
             gap: .75rem;
         }
-        #history-count, #chart-status, .measurement-meta, .axis, .bar-label {
+        .history-count, #chart-status, .measurement-meta, .axis, .bar-label {
             color: var(--muted);
             font-size: .8rem;
         }
@@ -66,6 +71,12 @@
             margin: 1rem 0 0;
             max-height: 34rem;
             overflow: auto;
+        }
+        .history-filter {
+            display: flex;
+            align-items: end;
+            gap: .65rem;
+            margin-top: 1rem;
         }
         .measurement {
             padding: .85rem;
@@ -199,7 +210,7 @@
         .bar:hover, .bar[aria-pressed="true"] { background: var(--accent-dark); }
         .bar-label { display: block; padding: .35rem .1rem 0; white-space: nowrap; }
         #measurement-detail { margin-top: .8rem; color: var(--muted); font-size: .9rem; }
-        #history-empty { margin-top: .85rem; color: var(--muted); font-size: .9rem; }
+        .history-empty { margin-top: .85rem; color: var(--muted); font-size: .9rem; }
         @media (max-width: 64rem) {
             .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
@@ -221,16 +232,30 @@
             <p id="sync-status" role="status"><!-- SYNC_STATUS --></p>
         </div>
         <div class="dashboard">
-            <section class="panel" aria-labelledby="history-heading">
-                <div class="panel-heading">
-                    <h2 id="history-heading">Measurements</h2>
-                    <p id="history-count"></p>
-                </div>
-                <p id="history-empty" hidden>No measurements in this date range.</p>
-                <ol class="history" id="history">
-                    <!-- MEASUREMENTS -->
-                </ol>
-            </section>
+            <div class="measurement-panels">
+                <section class="panel" id="date-history-panel" aria-labelledby="date-history-heading" hidden>
+                    <div class="panel-heading">
+                        <h2 id="date-history-heading">Measurements by date</h2>
+                        <p class="history-count" id="date-history-count" aria-live="polite"></p>
+                    </div>
+                    <div class="history-filter">
+                        <label>Measurement date <input type="date" id="history-date"></label>
+                        <button class="action" id="clear-history-date" type="button" hidden>Clear date</button>
+                    </div>
+                    <p class="history-empty" id="date-history-empty" role="status" hidden>No measurements on this date.</p>
+                    <ol class="history" id="date-history" hidden></ol>
+                </section>
+                <section class="panel" aria-labelledby="history-heading">
+                    <div class="panel-heading">
+                        <h2 id="history-heading">Measurements by exercise</h2>
+                        <p class="history-count" id="history-count" aria-live="polite"></p>
+                    </div>
+                    <p class="history-empty" id="history-empty" hidden>No measurements in this date range.</p>
+                    <ol class="history" id="history">
+                        <!-- MEASUREMENTS -->
+                    </ol>
+                </section>
+            </div>
             <section class="panel" aria-labelledby="progress-heading">
                 <h2 id="progress-heading">Progress</h2>
                 <div class="filters">
@@ -279,6 +304,11 @@
         const historyList = document.querySelector("#history");
         const historyCount = document.querySelector("#history-count");
         const historyEmpty = document.querySelector("#history-empty");
+        const dateHistoryList = document.querySelector("#date-history");
+        const dateHistoryCount = document.querySelector("#date-history-count");
+        const dateHistoryEmpty = document.querySelector("#date-history-empty");
+        const historyDate = document.querySelector("#history-date");
+        const clearHistoryDate = document.querySelector("#clear-history-date");
         const exerciseSettings = document.querySelector("#exercise-settings");
         const editors = exerciseSettings.querySelectorAll(".exercise-editor");
         const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -305,6 +335,13 @@
                 time.textContent = dateTime.format(date);
             }
             return { row, date, day: valid ? localDay(date) : "" };
+        });
+
+        // IDs preserve the order of lifts imported from the same workout message.
+        const loggedOrder = [...measurements].sort((a, b) => {
+            const first = BigInt(a.row.dataset.id);
+            const second = BigInt(b.row.dataset.id);
+            return first < second ? -1 : first > second ? 1 : 0;
         });
 
         const today = new Date();
@@ -355,6 +392,42 @@
                 item.row.querySelector(".measurement-sets").textContent;
         }
 
+        function inProgressRange(item) {
+            return item.day && item.row.dataset.exercise === exercise.value &&
+                (!from.value || item.day >= from.value) && (!to.value || item.day <= to.value);
+        }
+
+        function renderExerciseHistory(visible) {
+            const visibleItems = new Set(visible);
+            for (const item of measurements) {
+                item.row.hidden = !visibleItems.has(item);
+            }
+            historyCount.textContent = number.format(visible.length);
+            historyEmpty.hidden = visible.length > 0;
+            historyEmpty.textContent = exercise.value
+                ? "No measurements in this date range."
+                : "No measurements have been logged yet.";
+        }
+
+        function renderDateHistory() {
+            const day = historyDate.value;
+            const matches = day ? loggedOrder.filter(item => item.day === day) : [];
+            const cards = document.createDocumentFragment();
+            for (const item of matches) {
+                const card = item.row.cloneNode(true);
+                card.removeAttribute("id");
+                card.removeAttribute("data-selected");
+                card.hidden = false;
+                cards.append(card);
+            }
+            dateHistoryList.replaceChildren(cards);
+            dateHistoryList.hidden = matches.length === 0;
+            dateHistoryList.scrollTop = 0;
+            dateHistoryCount.textContent = day ? number.format(matches.length) : "";
+            dateHistoryEmpty.hidden = !day || matches.length > 0;
+            clearHistoryDate.hidden = !day;
+        }
+
         function render() {
             exerciseSettings.hidden = !exercise.value;
             for (const editor of editors) {
@@ -365,18 +438,8 @@
             detail.textContent = "";
 
             const validRange = !from.value || !to.value || from.value <= to.value;
-            const visible = [];
-            for (const item of measurements) {
-                const shown = validRange && item.day && item.row.dataset.exercise === exercise.value &&
-                    (!from.value || item.day >= from.value) && (!to.value || item.day <= to.value);
-                item.row.hidden = !shown;
-                if (shown) visible.push(item);
-            }
-            historyCount.textContent = number.format(visible.length);
-            historyEmpty.hidden = visible.length > 0;
-            historyEmpty.textContent = exercise.value
-                ? "No measurements in this date range."
-                : "No measurements have been logged yet.";
+            const visible = validRange ? measurements.filter(inProgressRange) : [];
+            renderExerciseHistory(visible);
             plot.replaceChildren();
             axis.replaceChildren();
             chart.hidden = visible.length === 0;
@@ -432,6 +495,27 @@
         for (const control of [exercise, metric, from, to]) {
             control.addEventListener("change", render);
         }
+        try {
+            historyDate.value = sessionStorage.getItem("workout-measurement-date") ?? "";
+        } catch {
+            // The filter also works when browser storage is disabled.
+        }
+        document.querySelector("#date-history-panel").hidden = false;
+        renderDateHistory();
+        function updateHistoryDate() {
+            try {
+                sessionStorage.setItem("workout-measurement-date", historyDate.value);
+            } catch {
+                // The filter also works when browser storage is disabled.
+            }
+            renderDateHistory();
+        }
+        historyDate.addEventListener("change", updateHistoryDate);
+        clearHistoryDate.addEventListener("click", () => {
+            historyDate.value = "";
+            updateHistoryDate();
+            historyDate.focus();
+        });
         const syncForm = document.querySelector("#sync-form");
         const syncButton = syncForm.querySelector("button");
         const syncStatus = document.querySelector("#sync-status");
@@ -451,7 +535,9 @@
             if (message && !window.confirm(message)) event.preventDefault();
         });
         render();
-        notedMeasurement?.row.scrollIntoView({ block: "nearest" });
+        if (notedMeasurement && !notedMeasurement.row.hidden) {
+            notedMeasurement.row.scrollIntoView({ block: "nearest" });
+        }
     </script>
 </body>
 </html>
