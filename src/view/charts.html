@@ -29,8 +29,14 @@
             padding: clamp(1.5rem, 5vw, 4rem) 0;
         }
         h1, h2, h3, p { margin: 0; }
-        h1 {
+        .dashboard-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
             margin-bottom: 1.5rem;
+        }
+        h1 {
             font-size: clamp(2rem, 5vw, 3.25rem);
             letter-spacing: -.05em;
             line-height: 1.05;
@@ -150,14 +156,20 @@
             cursor: pointer;
         }
         .action:disabled { cursor: wait; opacity: .65; }
-        .sync-controls {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: .65rem;
-            margin-bottom: 1rem;
+        .sync-button {
+            display: grid;
+            place-items: center;
+            width: 2.75rem;
+            height: 2.75rem;
+            padding: 0;
+            font-size: 1.5rem;
+            line-height: 1;
         }
-        #sync-status { color: var(--muted); font-size: .85rem; }
+        #sync-status {
+            color: var(--muted);
+            font-size: .85rem;
+        }
+        #sync-status:not(:empty) { margin-bottom: 1rem; }
         .danger { color: #962e2e; }
         .measurement form { margin-top: .6rem; }
         :focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 3px; }
@@ -223,14 +235,16 @@
 </head>
 <body>
     <main>
-        <h1>Workout log</h1>
-        <div class="sync-controls">
+        <header class="dashboard-heading">
+            <h1>Workout log</h1>
             <form id="sync-form" method="post" action="/sync">
                 <input type="hidden" name="exercise">
-                <button type="submit" class="action">Sync</button>
+                <button type="submit" class="action sync-button" aria-label="Sync" title="Sync">
+                    <span aria-hidden="true">&#x21BB;</span>
+                </button>
             </form>
-            <p id="sync-status" role="status"><!-- SYNC_STATUS --></p>
-        </div>
+        </header>
+        <p id="sync-status" role="status"><!-- SYNC_STATUS --></p>
         <div class="dashboard">
             <div class="measurement-panels">
                 <section class="panel" id="date-history-panel" aria-labelledby="date-history-heading" hidden>
