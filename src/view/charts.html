@@ -4,22 +4,59 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Workout log</title>
+    <script>
+        (() => {
+            const root = document.documentElement;
+            const storageKey = "workout-theme";
+            try {
+                const theme = localStorage.getItem(storageKey);
+                if (theme === "light" || theme === "dark") root.dataset.theme = theme;
+            } catch {
+                // Use the system theme when storage is unavailable.
+            }
+
+            document.addEventListener("DOMContentLoaded", () => {
+                const theme = document.querySelector("#theme");
+                theme.value = root.dataset.theme ?? "system";
+                theme.addEventListener("change", () => {
+                    if (theme.value === "system") {
+                        delete root.dataset.theme;
+                    } else {
+                        root.dataset.theme = theme.value;
+                    }
+
+                    try {
+                        localStorage.setItem(storageKey, theme.value);
+                    } catch {
+                        // The theme still works for this page when storage is unavailable.
+                    }
+                });
+                theme.hidden = false;
+            });
+        })();
+    </script>
     <style>
         :root {
-            color-scheme: light;
-            --ink: #202827;
-            --muted: #596663;
-            --surface: #fff;
-            --line: #dce5e0;
-            --accent: #28664d;
-            --accent-dark: #15422e;
+            color-scheme: light dark;
+            --page: light-dark(#f3f6f3, #111815);
+            --ink: light-dark(#202827, #e5eee9);
+            --muted: light-dark(#596663, #a9bcb2);
+            --surface: light-dark(#fff, #1a2420);
+            --line: light-dark(#dce5e0, #35463e);
+            --field-border: light-dark(#becdc4, #667f73);
+            --selected: light-dark(#edf6ef, #23392d);
+            --accent: light-dark(#28664d, #65b992);
+            --accent-strong: light-dark(#15422e, #a0e8c2);
+            --danger: light-dark(#962e2e, #ffaaaa);
             --chart-height: 16rem;
         }
+        :root[data-theme="light"] { color-scheme: light; }
+        :root[data-theme="dark"] { color-scheme: dark; }
         * { box-sizing: border-box; }
         [hidden] { display: none !important; }
         body {
             margin: 0;
-            background: #f3f6f3;
+            background: var(--page);
             color: var(--ink);
             font: 1rem/1.5 system-ui, sans-serif;
         }
@@ -31,11 +68,13 @@
         h1, h2, h3, p { margin: 0; }
         .dashboard-heading {
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             justify-content: space-between;
             gap: 1rem;
             margin-bottom: 1.5rem;
         }
+        .dashboard-actions { display: flex; align-items: center; gap: .65rem; }
         h1 {
             font-size: clamp(2rem, 5vw, 3.25rem);
             letter-spacing: -.05em;
@@ -91,11 +130,11 @@
         }
         .measurement + .measurement { margin-top: .5rem; }
         .measurement[data-selected] {
-            background: #edf6ef;
+            background: var(--selected);
             border-color: var(--accent);
         }
         .measurement-weight {
-            color: var(--accent-dark);
+            color: var(--accent-strong);
             white-space: nowrap;
             font-size: .9rem;
             font-weight: 700;
@@ -133,7 +172,7 @@
             width: 100%;
             min-width: 0;
             padding: .5rem;
-            border: 1px solid #becdc4;
+            border: 1px solid var(--field-border);
             border-radius: .45rem;
             background: var(--surface);
             color: var(--ink);
@@ -150,7 +189,7 @@
             border: 1px solid currentColor;
             border-radius: .4rem;
             background: var(--surface);
-            color: var(--accent-dark);
+            color: var(--accent-strong);
             font: inherit;
             font-size: .8rem;
             cursor: pointer;
@@ -170,9 +209,9 @@
             font-size: .85rem;
         }
         #sync-status:not(:empty) { margin-bottom: 1rem; }
-        .danger { color: #962e2e; }
+        .danger { color: var(--danger); }
         .measurement form { margin-top: .6rem; }
-        :focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 3px; }
+        :focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; }
         .chart {
             display: grid;
             grid-template-columns: max-content minmax(0, 1fr);
@@ -219,7 +258,7 @@
             background: var(--accent);
             cursor: pointer;
         }
-        .bar:hover, .bar[aria-pressed="true"] { background: var(--accent-dark); }
+        .bar:hover, .bar[aria-pressed="true"] { background: var(--accent-strong); }
         .bar-label { display: block; padding: .35rem .1rem 0; white-space: nowrap; }
         #measurement-detail { margin-top: .8rem; color: var(--muted); font-size: .9rem; }
         .history-empty { margin-top: .85rem; color: var(--muted); font-size: .9rem; }
@@ -237,12 +276,19 @@
     <main>
         <header class="dashboard-heading">
             <h1>Workout log</h1>
-            <form id="sync-form" method="post" action="/sync">
-                <input type="hidden" name="exercise">
-                <button type="submit" class="action sync-button" aria-label="Sync" title="Sync">
-                    <span aria-hidden="true">&#x21BB;</span>
-                </button>
-            </form>
+            <div class="dashboard-actions">
+                <select id="theme" aria-label="Theme" hidden>
+                    <option value="system">System theme</option>
+                    <option value="light">Light theme</option>
+                    <option value="dark">Dark theme</option>
+                </select>
+                <form id="sync-form" method="post" action="/sync">
+                    <input type="hidden" name="exercise">
+                    <button type="submit" class="action sync-button" aria-label="Sync" title="Sync">
+                        <span aria-hidden="true">&#x21BB;</span>
+                    </button>
+                </form>
+            </div>
         </header>
         <p id="sync-status" role="status"><!-- SYNC_STATUS --></p>
         <div class="dashboard">
