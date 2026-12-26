@@ -152,9 +152,9 @@
             white-space: pre-wrap;
         }
         .measurement-notes:empty { display: none; }
-        .measurement-note-form { margin-top: .6rem; font-size: .8rem; }
-        .measurement-note-form summary { cursor: pointer; }
-        .measurement-note-form button { margin-top: .45rem; }
+        .measurement-editor { margin-top: .6rem; font-size: .8rem; }
+        .measurement-editor summary { cursor: pointer; }
+        .measurement-editor button { margin-top: .45rem; }
         .filters {
             display: grid;
             grid-template-columns: 1.25fr 1.25fr 1fr 1fr;
@@ -418,12 +418,12 @@
             exercise.disabled = true;
         }
 
-        const notedMeasurement = measurements.find(item =>
+        const linkedMeasurement = measurements.find(item =>
             item.row.dataset.exercise === exercise.value && "#" + item.row.id === location.hash
         );
-        if (notedMeasurement?.day) {
-            if (notedMeasurement.day < from.value) from.value = notedMeasurement.day;
-            if (notedMeasurement.day > to.value) to.value = notedMeasurement.day;
+        if (linkedMeasurement?.day) {
+            if (linkedMeasurement.day < from.value) from.value = linkedMeasurement.day;
+            if (linkedMeasurement.day > to.value) to.value = linkedMeasurement.day;
         }
 
         function metricValue(item) {
@@ -595,8 +595,8 @@
             if (message && !window.confirm(message)) event.preventDefault();
         });
         render();
-        if (notedMeasurement && !notedMeasurement.row.hidden) {
-            notedMeasurement.row.scrollIntoView({ block: "nearest" });
+        if (linkedMeasurement && !linkedMeasurement.row.hidden) {
+            linkedMeasurement.row.scrollIntoView({ block: "nearest" });
         }
     </script>
 </body>

@@ -63,6 +63,7 @@ pub(crate) trait Database: Send + Sync + 'static {
     fn workout(&self) -> Result<Workout>;
     fn update_exercise(&self, id: i64, name: &str, notes: &str) -> Result<bool>;
     fn delete_exercise(&self, id: i64) -> Result<bool>;
+    fn update_lift_exercise(&self, id: i64, exercise_id: i64) -> Result<bool>;
     fn delete_lift(&self, id: i64) -> Result<Option<i64>>;
     fn save_lift_note(&self, id: i64, note: &str) -> Result<Option<i64>>;
 }
@@ -77,6 +78,17 @@ impl std::fmt::Display for DuplicateExerciseName {
 }
 
 impl std::error::Error for DuplicateExerciseName {}
+
+#[derive(Debug)]
+pub(crate) struct ExerciseNotFound;
+
+impl std::fmt::Display for ExerciseNotFound {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("exercise not found")
+    }
+}
+
+impl std::error::Error for ExerciseNotFound {}
 
 fn display_name(name: &str) -> String {
     name.split_whitespace().collect::<Vec<_>>().join(" ")

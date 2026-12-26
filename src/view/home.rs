@@ -64,6 +64,21 @@ pub(crate) fn view(workout: &Workout, sync_status: Option<&str>) -> Html<String>
         } else {
             "Edit note"
         };
+        let mut exercise_options = String::new();
+        for exercise in &workout.exercises {
+            let id = exercise.id;
+            let name = &names[&id];
+            let selected = if id == lift.exercise_id {
+                " selected"
+            } else {
+                ""
+            };
+            write!(
+                exercise_options,
+                r#"<option value="{id}"{selected}>{name}</option>"#
+            )
+            .unwrap();
+        }
         write!(
             measurements,
             r#"<li id="measurement-{id}" class="measurement" data-id="{id}" data-exercise="{}" data-timestamp="{}" data-weight="{}" data-sets="{}" data-reps="{reps}">
@@ -71,7 +86,14 @@ pub(crate) fn view(workout: &Workout, sync_status: Option<&str>) -> Html<String>
                 <div class="measurement-meta"><time>Measurement {id}</time>{rir}</div>
                 <p class="measurement-sets">{}</p>
                 <p class="measurement-notes">{notes}</p>
-                <details class="measurement-note-form">
+                <details class="measurement-editor">
+                    <summary>Change exercise</summary>
+                    <form method="post" action="/lifts/{id}/edit">
+                        <label>Exercise <select name="exercise_id" required>{exercise_options}</select></label>
+                        <button class="action" type="submit">Save exercise</button>
+                    </form>
+                </details>
+                <details class="measurement-editor">
                     <summary>{note_action}</summary>
                     <form method="post" action="/lifts/{id}/notes">
                         <label>Note <textarea name="note" rows="2">

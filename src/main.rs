@@ -64,6 +64,7 @@ async fn main() -> Result<()> {
         .route("/sync", post(handlers::sync::sync))
         .route("/exercises/{id}/edit", post(handlers::exercise::update))
         .route("/exercises/{id}/delete", post(handlers::exercise::delete))
+        .route("/lifts/{id}/edit", post(handlers::lift::update))
         .route("/lifts/{id}/notes", post(handlers::lift::save_note))
         .route("/lifts/{id}/delete", post(handlers::lift::delete))
         .route_layer(middleware::from_fn_with_state(

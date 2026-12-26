@@ -12,7 +12,7 @@ use axum::{
     response::{Redirect, Response},
 };
 
-use crate::db::{Database, DuplicateExerciseName};
+use crate::db::{Database, DuplicateExerciseName, ExerciseNotFound};
 
 type HttpError = (StatusCode, &'static str);
 
@@ -71,6 +71,9 @@ fn database_error(error: Box<dyn std::error::Error + Send + Sync>) -> HttpError 
             StatusCode::CONFLICT,
             "An exercise with that name already exists.",
         );
+    }
+    if error.is::<ExerciseNotFound>() {
+        return (StatusCode::NOT_FOUND, "Exercise not found.");
     }
     tracing::error!(%error, "Dashboard database operation failed");
     (

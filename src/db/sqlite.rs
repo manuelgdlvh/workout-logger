@@ -16,8 +16,8 @@ use crate::{
 };
 
 use super::{
-    Database, DuplicateExerciseName, Exercise, Import, Lift, Serie, Workout, display_name,
-    valid_exercise_name,
+    Database, DuplicateExerciseName, Exercise, ExerciseNotFound, Import, Lift, Serie, Workout,
+    display_name, valid_exercise_name,
 };
 
 pub(crate) struct Sqlite {
@@ -158,6 +158,21 @@ impl Database for Sqlite {
             .connection()?
             .execute("DELETE FROM exercises WHERE id = ?1", [id])?
             == 1)
+    }
+
+    fn update_lift_exercise(&self, id: i64, exercise_id: i64) -> Result<bool> {
+        let result = self.connection()?.execute(
+            "UPDATE lifts SET exercise_id = ?2 WHERE id = ?1",
+            params![id, exercise_id],
+        );
+        match result {
+            Err(rusqlite::Error::SqliteFailure(code, _))
+                if code.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
+            {
+                Err(ExerciseNotFound.into())
+            }
+            result => Ok(result? == 1),
+        }
     }
 
     fn delete_lift(&self, id: i64) -> Result<Option<i64>> {
@@ -454,7 +469,7 @@ mod tests {
         assert!(database.workout()?.lifts[1].notes.is_empty());
         let axum::response::Html(html) = crate::view::home::view(&workout, Some("updated"));
         assert!(html.contains(r#"method="post" action="/sync""#));
-        assert!(html.contains(">Sync</button>"));
+        assert!(html.contains(r#"aria-label="Sync""#));
         assert!(html.contains("Sync complete. New workouts imported."));
         assert!(html.contains("<h3>Bench Press</h3>"));
         assert!(html.contains("62.5 kg"));
@@ -462,6 +477,52 @@ mod tests {
         assert!(html.contains("Use a narrower grip &amp; pause</textarea>"));
         assert!(!html.contains("Shoulder discomfort"));
         assert!(html.contains(r#"data-weight="62.5" data-sets="2" data-reps="6""#));
+
+        let bench_lift = &workout.lifts[0];
+        let deadlift_id = lift.exercise_id;
+        assert!(html.contains(&format!(
+            r#"method="post" action="/lifts/{}/edit""#,
+            bench_lift.id
+        )));
+        assert!(html.contains(&format!(
+            r#"<option value="{}" selected>Bench Press</option>"#,
+            bench_lift.exercise_id
+        )));
+        assert!(
+            database
+                .update_lift_exercise(bench_lift.id, i64::MAX)
+                .unwrap_err()
+                .is::<ExerciseNotFound>()
+        );
+        assert_eq!(
+            database.workout()?.lifts[0].exercise_id,
+            bench_lift.exercise_id
+        );
+        assert!(!database.update_lift_exercise(i64::MAX, deadlift_id)?);
+        assert!(database.update_lift_exercise(bench_lift.id, deadlift_id)?);
+        assert!(database.delete_exercise(bench_lift.exercise_id)?);
+        drop(database);
+
+        let database = Sqlite::open(&path)?;
+        let updated = database.workout()?;
+        assert_eq!(updated.lifts.len(), 2);
+        let moved = updated
+            .lifts
+            .iter()
+            .find(|lift| lift.id == bench_lift.id)
+            .unwrap();
+        assert_eq!(moved.exercise_id, deadlift_id);
+        assert_eq!(moved.created_at, bench_lift.created_at);
+        assert_eq!(moved.weight_kg, bench_lift.weight_kg);
+        assert_eq!(moved.rir, bench_lift.rir);
+        assert_eq!(moved.notes, bench_lift.notes);
+        let sets = |lift: &Lift| {
+            lift.series
+                .iter()
+                .map(|set| (set.reps, set.weight_kg))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(sets(moved), sets(bench_lift));
         drop(database);
         fs::remove_file(path)?;
         Ok(())
