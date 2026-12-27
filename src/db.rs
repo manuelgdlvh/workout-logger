@@ -6,12 +6,6 @@ use crate::{
     poll::{Cursor, Source},
 };
 
-#[derive(Debug, Default)]
-pub(crate) struct Workout {
-    pub exercises: Vec<Exercise>,
-    pub lifts: Vec<Lift>,
-}
-
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct Exercise {
     pub id: i64,
@@ -19,9 +13,11 @@ pub(crate) struct Exercise {
     pub notes: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub(crate) struct Lift {
+    #[serde(serialize_with = "serialize_id")]
     pub id: i64,
+    #[serde(serialize_with = "serialize_id")]
     pub exercise_id: i64,
     pub created_at: i64,
     pub weight_kg: f64,
@@ -30,7 +26,14 @@ pub(crate) struct Lift {
     pub notes: String,
 }
 
-#[derive(Debug, serde::Deserialize)]
+fn serialize_id<S: serde::Serializer>(
+    id: &i64,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    serializer.collect_str(id)
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Serie {
     pub reps: u16,
@@ -51,6 +54,32 @@ pub(crate) struct Import<'a> {
     pub commands: Vec<Command>,
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct DateRange {
+    pub from: Option<String>,
+    pub to: Option<String>,
+    // Minutes east of UTC at the start of `from` and the midnight after `to`.
+    pub from_offset: i16,
+    pub to_offset: i16,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct Progress {
+    pub exercise_id: Option<String>,
+    pub lifts: Vec<Lift>,
+}
+
+#[derive(Debug)]
+pub(crate) struct InvalidDateRange(pub &'static str);
+
+impl std::fmt::Display for InvalidDateRange {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl std::error::Error for InvalidDateRange {}
+
 pub(crate) trait Database: Send + Sync + 'static {
     /// Owns the exclusive sync lock until dropped.
     type SyncGuard;
@@ -60,7 +89,13 @@ pub(crate) trait Database: Send + Sync + 'static {
     /// Compare the checkpoint and commit the new checkpoint and commands atomically.
     fn commit(&self, import: Import<'_>) -> Result<()>;
     fn exercises(&self) -> Result<Vec<Exercise>>;
-    fn workout(&self) -> Result<Workout>;
+    fn lifts_by_date(&self, range: DateRange) -> Result<Vec<Lift>>;
+    fn progress(
+        &self,
+        exercise_id: Option<i64>,
+        range: DateRange,
+        measurement_id: Option<i64>,
+    ) -> Result<Progress>;
     fn update_exercise(&self, id: i64, name: &str, notes: &str) -> Result<bool>;
     fn delete_exercise(&self, id: i64) -> Result<bool>;
     fn update_lift_exercise(&self, id: i64, exercise_id: i64) -> Result<bool>;

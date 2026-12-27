@@ -15,6 +15,7 @@ CREATE TABLE lifts (
 ) STRICT;
 
 CREATE INDEX lifts_exercise_date ON lifts(exercise_id, created_at, id);
+CREATE INDEX lifts_date ON lifts(created_at, id);
 
 CREATE TABLE lift_sets (
     lift_id INTEGER NOT NULL REFERENCES lifts(id) ON DELETE CASCADE,

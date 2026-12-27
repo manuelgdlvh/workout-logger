@@ -73,6 +73,9 @@ async fn main() -> Result<()> {
         ));
     let app = Router::new()
         .route("/", get(handlers::home::show))
+        .route("/charts.js", get(handlers::home::script))
+        .route("/lifts", get(handlers::lift::list))
+        .route("/progress", get(handlers::lift::progress))
         .merge(changes)
         .with_state(state);
     tracing::info!(%address, "HTTP server listening");

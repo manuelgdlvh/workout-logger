@@ -12,7 +12,7 @@ use axum::{
     response::{Redirect, Response},
 };
 
-use crate::db::{Database, DuplicateExerciseName, ExerciseNotFound};
+use crate::db::{Database, DuplicateExerciseName, ExerciseNotFound, InvalidDateRange};
 
 type HttpError = (StatusCode, &'static str);
 
@@ -66,6 +66,9 @@ async fn with_db<D: Database, T: Send + 'static>(
 }
 
 fn database_error(error: Box<dyn std::error::Error + Send + Sync>) -> HttpError {
+    if let Some(error) = error.downcast_ref::<InvalidDateRange>() {
+        return (StatusCode::BAD_REQUEST, error.0);
+    }
     if error.is::<DuplicateExerciseName>() {
         return (
             StatusCode::CONFLICT,

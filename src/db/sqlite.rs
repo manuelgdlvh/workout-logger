@@ -16,8 +16,8 @@ use crate::{
 };
 
 use super::{
-    Database, DuplicateExerciseName, Exercise, ExerciseNotFound, Import, Lift, Serie, Workout,
-    display_name, valid_exercise_name,
+    Database, DateRange, DuplicateExerciseName, Exercise, ExerciseNotFound, Import,
+    InvalidDateRange, Lift, Progress, Serie, display_name, valid_exercise_name,
 };
 
 pub(crate) struct Sqlite {
@@ -44,7 +44,8 @@ impl Sqlite {
         )?;
         match tables {
             (0, 0) => transaction.execute_batch(include_str!("schema.sql"))?,
-            (_, 4) => {}
+            (_, 4) => transaction
+                .execute_batch("CREATE INDEX IF NOT EXISTS lifts_date ON lifts(created_at, id)")?,
             _ => {
                 return Err(
                     format!("unsupported workout database schema at {}", path.display()).into(),
@@ -197,43 +198,135 @@ impl Database for Sqlite {
             .optional()?)
     }
 
-    fn workout(&self) -> Result<Workout> {
+    fn lifts_by_date(&self, range: DateRange) -> Result<Vec<Lift>> {
         let connection = self.connection()?;
-        let mut query = connection.prepare(
-            "SELECT l.id, l.exercise_id, l.created_at, l.weight_kg, l.rir, l.notes,
-                    s.reps, s.weight_kg
-             FROM lifts l JOIN lift_sets s ON s.lift_id = l.id
-             ORDER BY l.exercise_id, l.created_at, l.id, s.position",
-        )?;
-        let mut rows = query.query([])?;
-        let mut lifts: Vec<Lift> = Vec::new();
-        while let Some(row) = rows.next()? {
-            let id = row.get(0)?;
-            if lifts.last().is_none_or(|lift| lift.id != id) {
-                lifts.push(Lift {
-                    id,
-                    exercise_id: row.get(1)?,
-                    created_at: row.get(2)?,
-                    weight_kg: row.get(3)?,
-                    rir: row.get(4)?,
-                    notes: row.get(5)?,
-                    series: Vec::new(),
-                });
+        let (start, end) = date_bounds(&connection, &range)?;
+        read_lifts(
+            &connection,
+            "WHERE l.created_at >= ?1 AND l.created_at < ?2 ORDER BY l.id, s.position",
+            params![start, end],
+        )
+    }
+
+    fn progress(
+        &self,
+        exercise_id: Option<i64>,
+        range: DateRange,
+        measurement_id: Option<i64>,
+    ) -> Result<Progress> {
+        let connection = self.connection()?;
+        let (mut start, mut end) = date_bounds(&connection, &range)?;
+        let exercise_id = match exercise_id {
+            Some(id) => Some(id),
+            None => connection
+                .query_row(
+                    "SELECT exercise_id FROM lifts WHERE created_at >= ?1 AND created_at < ?2
+                     ORDER BY created_at DESC, id DESC LIMIT 1",
+                    params![start, end],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()?,
+        };
+        let Some(exercise_id) = exercise_id else {
+            return Ok(Progress {
+                exercise_id: None,
+                lifts: Vec::new(),
+            });
+        };
+        if let Some(id) = measurement_id {
+            let timestamp = connection
+                .query_row(
+                    "SELECT created_at FROM lifts WHERE id = ?1 AND exercise_id = ?2",
+                    params![id, exercise_id],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()?;
+            if let Some(timestamp) = timestamp {
+                start = start.min(timestamp);
+                end = end.max(timestamp.saturating_add(1));
             }
-            lifts
-                .last_mut()
-                .expect("lift for the current set")
-                .series
-                .push(Serie {
-                    reps: row.get(6)?,
-                    weight_kg: row.get(7)?,
-                });
         }
-        Ok(Workout {
-            exercises: exercises(&connection)?,
+        let lifts = read_lifts(
+            &connection,
+            "WHERE l.exercise_id = ?1 AND l.created_at >= ?2 AND l.created_at < ?3
+             ORDER BY l.created_at DESC, l.id DESC, s.position",
+            params![exercise_id, start, end],
+        )?;
+        Ok(Progress {
+            exercise_id: Some(exercise_id.to_string()),
             lifts,
         })
     }
+}
+
+fn date_bounds(connection: &Connection, range: &DateRange) -> Result<(i64, i64)> {
+    const DAY: i64 = 86_400;
+    let midnight = |date: &str, offset: i16| -> Result<i64> {
+        if !(-1440..=1440).contains(&offset) {
+            return Err(InvalidDateRange("Date offsets must be within 24 hours.").into());
+        }
+        let start = connection.query_row(
+            "SELECT CASE WHEN date(?1, '+0 days') = ?1 THEN unixepoch(?1) END",
+            [date],
+            |row| row.get::<_, Option<i64>>(0),
+        )?;
+        let start = start.ok_or(InvalidDateRange("Use valid dates in YYYY-MM-DD format."))?;
+        Ok(start - i64::from(offset) * 60)
+    };
+    let start = range
+        .from
+        .as_deref()
+        .map(|from| midnight(from, range.from_offset))
+        .transpose()?
+        .unwrap_or(i64::MIN);
+    let end = range
+        .to
+        .as_deref()
+        .map(|to| midnight(to, range.to_offset).map(|midnight| midnight + DAY))
+        .transpose()?
+        .unwrap_or(i64::MAX);
+    if start > end || matches!((&range.from, &range.to), (Some(from), Some(to)) if from > to) {
+        return Err(InvalidDateRange("The start date must be on or before the end date.").into());
+    }
+    Ok((start, end))
+}
+
+fn read_lifts(
+    connection: &Connection,
+    filter: &str,
+    params: impl rusqlite::Params,
+) -> Result<Vec<Lift>> {
+    let mut query = connection.prepare_cached(&format!(
+        "SELECT l.id, l.exercise_id, l.created_at, l.weight_kg, l.rir, l.notes,
+                s.reps, s.weight_kg
+         FROM lifts l JOIN lift_sets s ON s.lift_id = l.id
+         {filter}"
+    ))?;
+    let mut rows = query.query(params)?;
+    let mut lifts: Vec<Lift> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id = row.get(0)?;
+        if lifts.last().is_none_or(|lift| lift.id != id) {
+            lifts.push(Lift {
+                id,
+                exercise_id: row.get(1)?,
+                created_at: row.get(2)?,
+                weight_kg: row.get(3)?,
+                rir: row.get(4)?,
+                notes: row.get(5)?,
+                series: Vec::new(),
+            });
+        }
+        lifts
+            .last_mut()
+            .expect("lift for the current set")
+            .series
+            .push(Serie {
+                reps: row.get(6)?,
+                weight_kg: row.get(7)?,
+            });
+    }
+    Ok(lifts)
 }
 
 fn exercise_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Exercise> {
@@ -314,6 +407,33 @@ mod tests {
     use std::{env, fs, time::SystemTime};
 
     use super::*;
+
+    #[test]
+    fn date_bounds_use_local_midnights_and_reject_invalid_dates() -> Result<()> {
+        let connection = Connection::open_in_memory()?;
+        let day = DateRange {
+            from: Some("2025-03-30".into()),
+            to: Some("2025-03-30".into()),
+            from_offset: 60,
+            to_offset: 120,
+        };
+        let (start, end) = date_bounds(&connection, &day)?;
+        assert_eq!(end - start, 23 * 3600);
+
+        for from in ["2025-02-29", "2025-03-31"] {
+            let range = DateRange {
+                from: Some(from.into()),
+                to: day.to.clone(),
+                ..DateRange::default()
+            };
+            assert!(
+                date_bounds(&connection, &range)
+                    .unwrap_err()
+                    .is::<InvalidDateRange>()
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn refuses_incomplete_schema_without_creating_tables() -> Result<()> {
@@ -415,12 +535,19 @@ mod tests {
 
         let database = Sqlite::open(&path)?;
         assert_eq!(database.checkpoint(&source)?, Some(Cursor("11".into())));
-        let saved = database.workout()?;
-        assert_eq!(saved.exercises.len(), 1);
-        assert_eq!(saved.exercises[0].name, "Bench Press");
-        assert_eq!(saved.lifts.len(), 1);
-        let lift = &saved.lifts[0];
-        assert_eq!(lift.exercise_id, saved.exercises[0].id);
+
+        let date = || DateRange {
+            from: Some("2023-11-14".into()),
+            to: Some("2023-11-14".into()),
+            ..DateRange::default()
+        };
+        let exercises = database.exercises()?;
+        let saved = database.lifts_by_date(date())?;
+        assert_eq!(exercises.len(), 1);
+        assert_eq!(exercises[0].name, "Bench Press");
+        assert_eq!(saved.len(), 1);
+        let lift = &saved[0];
+        assert_eq!(lift.exercise_id, exercises[0].id);
         assert_eq!(lift.created_at, 1700000000);
         assert_eq!(lift.weight_kg, 62.5);
         assert_eq!(lift.rir, Some(2));
@@ -452,42 +579,62 @@ mod tests {
         drop(database);
 
         let database = Sqlite::open(&path)?;
-        let workout = database.workout()?;
-        assert_eq!(workout.lifts.len(), 2);
-        assert_eq!(workout.lifts[0].notes, "Use a narrower grip & pause");
-        assert!(workout.lifts[1].notes.is_empty());
-        let lift = &workout.lifts[1];
+        let lifts = database.lifts_by_date(date())?;
+        assert_eq!(lifts.len(), 2);
+        assert_eq!(lifts[0].notes, "Use a narrower grip & pause");
+        assert!(lifts[1].notes.is_empty());
+        let lift = &lifts[1];
         assert_eq!(
             database.save_lift_note(lift.id, "Slow descent")?,
             Some(lift.exercise_id)
         );
-        assert_eq!(database.workout()?.lifts[1].notes, "Slow descent");
+        assert_eq!(database.lifts_by_date(date())?[1].notes, "Slow descent");
         assert_eq!(
             database.save_lift_note(lift.id, "")?,
             Some(lift.exercise_id)
         );
-        assert!(database.workout()?.lifts[1].notes.is_empty());
-        let axum::response::Html(html) = crate::view::home::view(&workout, Some("updated"));
+        assert!(database.lifts_by_date(date())?[1].notes.is_empty());
+        let axum::response::Html(html) =
+            crate::view::home::view(&database.exercises()?, Some("updated"));
         assert!(html.contains(r#"method="post" action="/sync""#));
         assert!(html.contains(r#"aria-label="Sync""#));
         assert!(html.contains("Sync complete. New workouts imported."));
-        assert!(html.contains("<h3>Bench Press</h3>"));
-        assert!(html.contains("62.5 kg"));
-        assert!(html.contains("2 reps in reserve"));
-        assert!(html.contains("Use a narrower grip &amp; pause</textarea>"));
-        assert!(!html.contains("Shoulder discomfort"));
-        assert!(html.contains(r#"data-weight="62.5" data-sets="2" data-reps="6""#));
+        assert!(html.contains(r#"<script src="/charts.js" defer></script>"#));
+        assert!(!html.contains("Use a narrower grip"));
+        assert!(!html.contains("62.5"));
 
-        let bench_lift = &workout.lifts[0];
+        let bench_lift = &lifts[0];
         let deadlift_id = lift.exercise_id;
-        assert!(html.contains(&format!(
-            r#"method="post" action="/lifts/{}/edit""#,
-            bench_lift.id
-        )));
-        assert!(html.contains(&format!(
-            r#"<option value="{}" selected>Bench Press</option>"#,
-            bench_lift.exercise_id
-        )));
+        let progress = database.progress(Some(bench_lift.exercise_id), date(), None)?;
+        assert_eq!(progress.lifts.len(), 1);
+        assert_eq!(progress.lifts[0].id, bench_lift.id);
+        let default = database.progress(None, date(), None)?;
+        assert_eq!(default.exercise_id, Some(deadlift_id.to_string()));
+        assert_eq!(default.lifts.len(), 1);
+        let next_day = || DateRange {
+            from: Some("2023-11-15".into()),
+            to: Some("2023-11-15".into()),
+            ..DateRange::default()
+        };
+        assert!(database.lifts_by_date(next_day())?.is_empty());
+        assert!(
+            database
+                .progress(Some(bench_lift.exercise_id), next_day(), None)?
+                .lifts
+                .is_empty()
+        );
+        let linked = database.progress(
+            Some(bench_lift.exercise_id),
+            next_day(),
+            Some(bench_lift.id),
+        )?;
+        assert_eq!(linked.lifts[0].id, bench_lift.id);
+        let local = database.lifts_by_date(DateRange {
+            from_offset: 120,
+            to_offset: 120,
+            ..next_day()
+        })?;
+        assert_eq!(local.len(), 2);
         assert!(
             database
                 .update_lift_exercise(bench_lift.id, i64::MAX)
@@ -495,7 +642,7 @@ mod tests {
                 .is::<ExerciseNotFound>()
         );
         assert_eq!(
-            database.workout()?.lifts[0].exercise_id,
+            database.lifts_by_date(date())?[0].exercise_id,
             bench_lift.exercise_id
         );
         assert!(!database.update_lift_exercise(i64::MAX, deadlift_id)?);
@@ -504,10 +651,9 @@ mod tests {
         drop(database);
 
         let database = Sqlite::open(&path)?;
-        let updated = database.workout()?;
-        assert_eq!(updated.lifts.len(), 2);
+        let updated = database.lifts_by_date(date())?;
+        assert_eq!(updated.len(), 2);
         let moved = updated
-            .lifts
             .iter()
             .find(|lift| lift.id == bench_lift.id)
             .unwrap();

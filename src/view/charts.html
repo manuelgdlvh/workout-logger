@@ -302,7 +302,7 @@
                         <label>Measurement date <input type="date" id="history-date"></label>
                         <button class="action" id="clear-history-date" type="button" hidden>Clear date</button>
                     </div>
-                    <p class="history-empty" id="date-history-empty" role="status" hidden>No measurements on this date.</p>
+                    <p class="history-empty" id="date-history-empty" role="status" hidden></p>
                     <ol class="history" id="date-history" hidden></ol>
                 </section>
                 <section class="panel" aria-labelledby="history-heading">
@@ -311,9 +311,7 @@
                         <p class="history-count" id="history-count" aria-live="polite"></p>
                     </div>
                     <p class="history-empty" id="history-empty" hidden>No measurements in this date range.</p>
-                    <ol class="history" id="history">
-                        <!-- MEASUREMENTS -->
-                    </ol>
+                    <ol class="history" id="history" hidden></ol>
                 </section>
             </div>
             <section class="panel" aria-labelledby="progress-heading">
@@ -351,253 +349,31 @@
             </section>
         </div>
     </main>
-    <script>
-        const exercise = document.querySelector("#exercise");
-        const metric = document.querySelector("#metric");
-        const from = document.querySelector("#from");
-        const to = document.querySelector("#to");
-        const chart = document.querySelector("#chart");
-        const axis = document.querySelector("#axis");
-        const plot = document.querySelector("#plot");
-        const chartStatus = document.querySelector("#chart-status");
-        const detail = document.querySelector("#measurement-detail");
-        const historyList = document.querySelector("#history");
-        const historyCount = document.querySelector("#history-count");
-        const historyEmpty = document.querySelector("#history-empty");
-        const dateHistoryList = document.querySelector("#date-history");
-        const dateHistoryCount = document.querySelector("#date-history-count");
-        const dateHistoryEmpty = document.querySelector("#date-history-empty");
-        const historyDate = document.querySelector("#history-date");
-        const clearHistoryDate = document.querySelector("#clear-history-date");
-        const exerciseSettings = document.querySelector("#exercise-settings");
-        const editors = exerciseSettings.querySelectorAll(".exercise-editor");
-        const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-        const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-        const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-        const units = { weight: "kg", sets: "sets", reps: "reps" };
-        const steps = 4;
-        let selected = null;
-
-        function localDay(date) {
-            return [
-                date.getFullYear(),
-                String(date.getMonth() + 1).padStart(2, "0"),
-                String(date.getDate()).padStart(2, "0")
-            ].join("-");
-        }
-
-        const measurements = [...historyList.querySelectorAll(".measurement")].map(row => {
-            const date = new Date(Number(row.dataset.timestamp) * 1000);
-            const time = row.querySelector("time");
-            const valid = Number.isFinite(date.getTime());
-            if (valid) {
-                time.dateTime = date.toISOString();
-                time.textContent = dateTime.format(date);
-            }
-            return { row, date, day: valid ? localDay(date) : "" };
-        });
-
-        // IDs preserve the order of lifts imported from the same workout message.
-        const loggedOrder = [...measurements].sort((a, b) => {
-            const first = BigInt(a.row.dataset.id);
-            const second = BigInt(b.row.dataset.id);
-            return first < second ? -1 : first > second ? 1 : 0;
-        });
-
-        const today = new Date();
-        from.value = today.getFullYear() + "-01-01";
-        to.value = localDay(today);
-        if (exercise.options.length > 1) {
-            const firstLogged = measurements.find(item => item.day >= from.value && item.day <= to.value);
-            const requested = new URLSearchParams(location.search).get("exercise");
-            exercise.value = requested;
-            if (!exercise.value) {
-                exercise.value = firstLogged ? firstLogged.row.dataset.exercise : exercise.options[1].value;
-            }
-        } else {
-            exercise.disabled = true;
-        }
-
-        const linkedMeasurement = measurements.find(item =>
-            item.row.dataset.exercise === exercise.value && "#" + item.row.id === location.hash
-        );
-        if (linkedMeasurement?.day) {
-            if (linkedMeasurement.day < from.value) from.value = linkedMeasurement.day;
-            if (linkedMeasurement.day > to.value) to.value = linkedMeasurement.day;
-        }
-
-        function metricValue(item) {
-            const value = Number(item.row.dataset[metric.value]);
-            return Number.isFinite(value) && value >= 0 ? value : 0;
-        }
-
-        function axisStep(peak) {
-            const requested = Math.max(peak / steps, metric.value === "weight" ? 0.25 : 1);
-            const magnitude = 10 ** Math.floor(Math.log10(requested));
-            const normalized = requested / magnitude;
-            const factor = [1, 2, 5, 10].find(candidate => candidate >= normalized) || 10;
-            return factor * magnitude;
-        }
-
-        function showSelection(item, button) {
-            if (selected) {
-                selected.row.removeAttribute("data-selected");
-                plot.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
-            }
-            selected = item;
-            item.row.setAttribute("data-selected", "");
-            button.setAttribute("aria-pressed", "true");
-            item.row.scrollIntoView({ block: "nearest" });
-            detail.textContent = dateTime.format(item.date) + " · " +
-                item.row.querySelector(".measurement-sets").textContent;
-        }
-
-        function inProgressRange(item) {
-            return item.day && item.row.dataset.exercise === exercise.value &&
-                (!from.value || item.day >= from.value) && (!to.value || item.day <= to.value);
-        }
-
-        function renderExerciseHistory(visible) {
-            const visibleItems = new Set(visible);
-            for (const item of measurements) {
-                item.row.hidden = !visibleItems.has(item);
-            }
-            historyCount.textContent = number.format(visible.length);
-            historyEmpty.hidden = visible.length > 0;
-            historyEmpty.textContent = exercise.value
-                ? "No measurements in this date range."
-                : "No measurements have been logged yet.";
-        }
-
-        function renderDateHistory() {
-            const day = historyDate.value;
-            const matches = day ? loggedOrder.filter(item => item.day === day) : [];
-            const cards = document.createDocumentFragment();
-            for (const item of matches) {
-                const card = item.row.cloneNode(true);
-                card.removeAttribute("id");
-                card.removeAttribute("data-selected");
-                card.hidden = false;
-                cards.append(card);
-            }
-            dateHistoryList.replaceChildren(cards);
-            dateHistoryList.hidden = matches.length === 0;
-            dateHistoryList.scrollTop = 0;
-            dateHistoryCount.textContent = day ? number.format(matches.length) : "";
-            dateHistoryEmpty.hidden = !day || matches.length > 0;
-            clearHistoryDate.hidden = !day;
-        }
-
-        function render() {
-            exerciseSettings.hidden = !exercise.value;
-            for (const editor of editors) {
-                editor.hidden = editor.dataset.exercise !== exercise.value;
-            }
-            selected?.row.removeAttribute("data-selected");
-            selected = null;
-            detail.textContent = "";
-
-            const validRange = !from.value || !to.value || from.value <= to.value;
-            const visible = validRange ? measurements.filter(inProgressRange) : [];
-            renderExerciseHistory(visible);
-            plot.replaceChildren();
-            axis.replaceChildren();
-            chart.hidden = visible.length === 0;
-            if (!validRange) {
-                chartStatus.textContent = "The start date must be on or before the end date.";
-                return;
-            }
-            if (!exercise.value) {
-                chartStatus.textContent = "No exercises have been logged yet.";
-                return;
-            }
-            if (!visible.length) {
-                chartStatus.textContent = "No measurements for this exercise in the selected range.";
-                return;
-            }
-
-            chartStatus.textContent = metric.selectedOptions[0].textContent + " per measurement";
-            const peak = visible.reduce((result, item) => Math.max(result, metricValue(item)), 0);
-            const roundedCeiling = axisStep(peak) * steps;
-            const ceiling = Number.isFinite(roundedCeiling) ? roundedCeiling : peak;
-            for (let tick = steps; tick >= 0; tick--) {
-                const label = document.createElement("span");
-                label.textContent = number.format(ceiling * (tick / steps));
-                axis.append(label);
-            }
-
-            for (const item of visible.reverse()) {
-                const value = metricValue(item);
-                const column = document.createElement("div");
-                column.className = "column";
-                const slot = document.createElement("div");
-                slot.className = "bar-slot";
-                const bar = document.createElement("button");
-                bar.type = "button";
-                bar.className = "bar";
-                bar.style.setProperty("--height", (100 * (value / ceiling)) + "%");
-                const label = value === 1 && metric.value === "sets" ? "set" :
-                    value === 1 && metric.value === "reps" ? "rep" : units[metric.value];
-                bar.title = dateTime.format(item.date) + " · " + number.format(value) + " " + label;
-                bar.setAttribute("aria-label", bar.title);
-                bar.setAttribute("aria-pressed", "false");
-                bar.addEventListener("click", () => showSelection(item, bar));
-                const date = document.createElement("span");
-                date.className = "bar-label";
-                date.setAttribute("aria-hidden", "true");
-                date.textContent = shortDate.format(item.date);
-                slot.append(bar);
-                column.append(slot, date);
-                plot.append(column);
-            }
-        }
-
-        for (const control of [exercise, metric, from, to]) {
-            control.addEventListener("change", render);
-        }
-        try {
-            historyDate.value = sessionStorage.getItem("workout-measurement-date") ?? "";
-        } catch {
-            // The filter also works when browser storage is disabled.
-        }
-        document.querySelector("#date-history-panel").hidden = false;
-        renderDateHistory();
-        function updateHistoryDate() {
-            try {
-                sessionStorage.setItem("workout-measurement-date", historyDate.value);
-            } catch {
-                // The filter also works when browser storage is disabled.
-            }
-            renderDateHistory();
-        }
-        historyDate.addEventListener("change", updateHistoryDate);
-        clearHistoryDate.addEventListener("click", () => {
-            historyDate.value = "";
-            updateHistoryDate();
-            historyDate.focus();
-        });
-        const syncForm = document.querySelector("#sync-form");
-        const syncButton = syncForm.querySelector("button");
-        const syncStatus = document.querySelector("#sync-status");
-        syncForm.addEventListener("submit", () => {
-            syncForm.elements.namedItem("exercise").value = exercise.value;
-            syncButton.disabled = true;
-            syncStatus.textContent = "Syncing…";
-        });
-        window.addEventListener("pageshow", event => {
-            if (event.persisted && syncButton.disabled) {
-                syncButton.disabled = false;
-                syncStatus.textContent = "";
-            }
-        });
-        document.addEventListener("submit", event => {
-            const message = event.target.dataset.confirm;
-            if (message && !window.confirm(message)) event.preventDefault();
-        });
-        render();
-        if (linkedMeasurement && !linkedMeasurement.row.hidden) {
-            linkedMeasurement.row.scrollIntoView({ block: "nearest" });
-        }
-    </script>
+    <template id="measurement-template">
+        <li class="measurement">
+            <div class="measurement-heading"><h3></h3><span class="measurement-weight"></span></div>
+            <div class="measurement-meta"><time></time><span class="measurement-rir"></span></div>
+            <p class="measurement-sets"></p>
+            <p class="measurement-notes"></p>
+            <details class="measurement-editor">
+                <summary>Change exercise</summary>
+                <form method="post">
+                    <label>Exercise <select name="exercise_id" required></select></label>
+                    <button class="action" type="submit">Save exercise</button>
+                </form>
+            </details>
+            <details class="measurement-editor">
+                <summary></summary>
+                <form method="post">
+                    <label>Note <textarea name="note" rows="2"></textarea></label>
+                    <button class="action" type="submit">Save note</button>
+                </form>
+            </details>
+            <form method="post" data-confirm="Delete this measurement?">
+                <button class="action danger" type="submit">Delete measurement</button>
+            </form>
+        </li>
+    </template>
+    <script src="/charts.js" defer></script>
 </body>
 </html>
