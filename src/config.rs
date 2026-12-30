@@ -11,7 +11,6 @@ use crate::Result;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Config {
-    pub(crate) hostname: Option<String>,
     #[serde(default = "default_data_dir")]
     pub(super) data_dir: PathBuf,
     #[serde(default = "default_log_level", deserialize_with = "parse_log_level")]
@@ -75,20 +74,6 @@ impl Config {
                 path.display()
             )
         })?;
-        if let Some(hostname) = &mut config.hostname {
-            hostname.make_ascii_lowercase();
-            let valid = hostname.strip_suffix(".local").is_some_and(|label| {
-                (1..=63).contains(&label.len())
-                    && !label.starts_with('-')
-                    && !label.ends_with('-')
-                    && label
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-            });
-            if !valid {
-                return Err("hostname requires a name like workout.local".into());
-            }
-        }
         config.data_dir = directory.join(&config.data_dir);
         let codex = &mut config.codex;
         if codex.model.is_empty()
@@ -163,7 +148,6 @@ mod tests {
         fs::write(
             &path,
             r#"
-hostname = "Workout.local"
 data_dir = "workouts"
 log_level = "debug"
 [telegram]
@@ -179,7 +163,6 @@ model_dir = "models/custom"
 "#,
         )?;
         let config = Config::load(&executable)?;
-        assert_eq!(config.hostname.as_deref(), Some("workout.local"));
         assert_eq!(config.data_dir, directory.join("workouts"));
         assert_eq!(config.log_level, LevelFilter::DEBUG);
         let telegram = config.telegram;

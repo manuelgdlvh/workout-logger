@@ -2,7 +2,6 @@
 # Relative paths are resolved from that directory.
 # data_dir = "data"
 # log_level = "info" # Use "debug" for individual skipped updates.
-# hostname = "workout.local" # Optional local network discovery.
 
 [telegram]
 bot_token = "YOUR_BOTFATHER_TOKEN"

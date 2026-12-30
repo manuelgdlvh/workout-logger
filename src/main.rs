@@ -19,7 +19,6 @@ use axum::{
     routing::{get, post},
 };
 use if_addrs::{IfAddr, get_if_addrs};
-use mdns_sd::{ServiceDaemon, ServiceInfo};
 use tokio::net::TcpListener;
 
 use crate::{
@@ -33,7 +32,6 @@ pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + S
 async fn main() -> Result<()> {
     let executable = std::env::current_exe()?;
     let config = Config::load(&executable)?;
-    let hostname = config.hostname;
     tracing_subscriber::fmt()
         .with_max_level(config.log_level)
         .with_writer(std::io::stderr)
@@ -67,10 +65,7 @@ async fn main() -> Result<()> {
         .route("/lifts/{id}/edit", post(handlers::lift::update))
         .route("/lifts/{id}/notes", post(handlers::lift::save_note))
         .route("/lifts/{id}/delete", post(handlers::lift::delete))
-        .route_layer(middleware::from_fn_with_state(
-            hostname.clone(),
-            handlers::check_origin,
-        ));
+        .route_layer(middleware::from_fn(handlers::check_origin));
     let app = Router::new()
         .route("/", get(handlers::home::show))
         .route("/charts.js", get(handlers::home::script))
@@ -79,39 +74,7 @@ async fn main() -> Result<()> {
         .merge(changes)
         .with_state(state);
     tracing::info!(%address, "HTTP server listening");
-    let mdns = hostname.filter(|_| !address.ip().is_loopback()).and_then(|hostname| {
-        let service = ServiceInfo::new(
-            "_http._tcp.local.",
-            &hostname,
-            &format!("{hostname}."),
-            address.ip(),
-            address.port(),
-            &[] as &[(&str, &str)],
-        );
-        let result = service.and_then(|service| {
-            let daemon = ServiceDaemon::new()?;
-            if let Err(error) = daemon.register(service) {
-                let _ = daemon.shutdown();
-                return Err(error);
-            }
-            Ok(daemon)
-        });
-        match result {
-            Ok(daemon) => {
-                tracing::info!(url = %format_args!("http://{hostname}:{}/", address.port()), "Publishing dashboard via mDNS");
-                Some(daemon)
-            }
-            Err(error) => {
-                tracing::warn!(%hostname, %error, "Could not publish the dashboard via mDNS");
-                None
-            }
-        }
-    });
-    let result = axum::serve(listener, app).await;
-    if let Some(daemon) = mdns {
-        let _ = daemon.shutdown();
-    }
-    result?;
+    axum::serve(listener, app).await?;
     Ok(())
 }
 

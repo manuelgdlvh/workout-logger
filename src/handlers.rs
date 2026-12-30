@@ -6,7 +6,7 @@ pub(crate) mod sync;
 use std::{net::Ipv4Addr, sync::Arc};
 
 use axum::{
-    extract::{Request, State},
+    extract::Request,
     http::{StatusCode, header, uri::Authority},
     middleware::Next,
     response::{Redirect, Response},
@@ -16,12 +16,8 @@ use crate::db::{Database, DuplicateExerciseName, ExerciseNotFound, InvalidDateRa
 
 type HttpError = (StatusCode, &'static str);
 
-pub(crate) async fn check_origin(
-    State(hostname): State<Option<String>>,
-    request: Request,
-    next: Next,
-) -> Result<Response, HttpError> {
-    if !is_dashboard_origin(&request, hostname.as_deref()) {
+pub(crate) async fn check_origin(request: Request, next: Next) -> Result<Response, HttpError> {
+    if !is_dashboard_origin(&request) {
         return Err((
             StatusCode::FORBIDDEN,
             "Submit changes from the workout dashboard.",
@@ -30,7 +26,7 @@ pub(crate) async fn check_origin(
     Ok(next.run(request).await)
 }
 
-fn is_dashboard_origin(request: &Request, hostname: Option<&str>) -> bool {
+fn is_dashboard_origin(request: &Request) -> bool {
     let authority = request.uri().authority().cloned().or_else(|| {
         request
             .headers()
@@ -44,9 +40,7 @@ fn is_dashboard_origin(request: &Request, hostname: Option<&str>) -> bool {
         return false;
     };
     let host = authority.host();
-    let allowed_host = host.eq_ignore_ascii_case("localhost")
-        || host.parse::<Ipv4Addr>().is_ok()
-        || hostname.is_some_and(|hostname| host.eq_ignore_ascii_case(hostname));
+    let allowed_host = host.eq_ignore_ascii_case("localhost") || host.parse::<Ipv4Addr>().is_ok();
     allowed_host
         && request
             .headers()
@@ -96,18 +90,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn checks_origins_for_loopback_lan_and_mdns_addresses() {
+    fn checks_origins_for_loopback_and_lan_addresses() {
         let allowed = |host, origin| {
             let request = Request::builder()
                 .header(header::HOST, host)
                 .header(header::ORIGIN, origin)
                 .body(Body::empty())
                 .unwrap();
-            is_dashboard_origin(&request, Some("workout.local"))
+            is_dashboard_origin(&request)
         };
         assert!(allowed("localhost:3000", "http://localhost:3000"));
         assert!(allowed("192.168.1.87:3000", "http://192.168.1.87:3000"));
-        assert!(allowed("workout.local:3000", "http://workout.local:3000"));
+        assert!(allowed("127.0.0.1:3000", "http://127.0.0.1:3000"));
         assert!(!allowed("localhost:3000", "http://localhost:8000"));
         assert!(!allowed("192.168.1.87:3000", "http://192.168.1.88:3000"));
         assert!(!allowed("other.example:3000", "http://other.example:3000"));
